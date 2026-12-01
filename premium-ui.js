@@ -437,6 +437,7 @@
     for(const [i,e] of (s.days||[]).entries()){
       const l=actualRun(e.date),m=mobilityOn(e.date,days[i]);
       e.completed=Boolean(l);e.actualKm=l?Number(l.distance):null;
+      e.gymCompleted=Boolean(gymRecord(e.date,e.gym)?.complete);
       if(l){km+=Number(l.distance);count++;e.actualPace=l.pace||'';}
       if(m){e.mobility=m.title;e.mobilityMinutes=m.minutes;e.mobilityDone=mobilityDone(e.date,m);}
     }
