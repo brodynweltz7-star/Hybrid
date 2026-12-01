@@ -34,33 +34,39 @@
   const excused=(date,kind)=>Boolean(missedOn(date,kind));
   const gymHasWork=(date,type)=>!!type&&Object.entries(db.lifts?.[date+'_'+type]||{})
     .some(([,entry])=>entry?.done===true);
-  function missedSessionControls(date,d){
-    const sections=[];
-    for(const [kind,planned,label] of [['run',Number(d?.target)>0,'run'],['gym',Boolean(d?.lift),'gym']]){
-      if(!planned&&!excused(date,kind))continue;
-      const record=missedOn(date,kind),hasActual=kind==='run'?Boolean(actualRun(date)):gymHasWork(date,d.lift);
-      const state=date>currentDay()?'Planned absence':'Excused absence';
-      const formId='miss-'+kind+'-'+date;
-      const summary=record&&!hasActual?`<div class="absence-summary"><b>${state} · ${label}</b><span>${esc(record.reason)}${record.note?' · '+esc(record.note):''}</span></div>`:'';
-      const dropdown=missReasons.map(reason=>`<option value="${esc(reason)}" ${record?.reason===reason?'selected':''}>${esc(reason)}</option>`).join('');
-      sections.push(`<div class="absence-item">${summary}
-        ${hasActual?`<p class="mini-note">${kind==='run'?'A completed run is':'Gym exercises are'} recorded for this day. Keep the actual log; no absence is needed.</p>`:
-        `<details class="compact-details absence-editor" ${db.uiMissEditor===formId?'open':''}>
-          <summary onclick="db.uiMissEditor='${formId}'">${record?'Edit '+label+' absence':'Missed or away? Add a '+label+' reason'}</summary>
-          <div class="fields absence-fields">
-            <div class="field"><label for="${formId}-reason">Reason</label><select id="${formId}-reason">${dropdown}</select></div>
-            <div class="field"><label for="${formId}-note">Optional details</label>
-              <textarea id="${formId}-note" maxlength="300" placeholder="e.g. Away for the weekend, returning Monday">${esc(record?.note||'')}</textarea></div>
-          </div>
-          <div class="absence-actions"><button class="btn secondary" onclick="lockinSaveMissed('${date}','${kind}')">Save reason</button>
-            ${record?`<button class="btn secondary" onclick="lockinClearMissed('${date}','${kind}')">Remove reason</button>`:''}</div>
-        </details>`}
-      </div>`);
-    }
-    if(!sections.length)return '';
-    return `<div class="absence-box"><div class="absence-heading">Schedule changes <small>Excused means not completed. No catch-up workout.</small></div>
-      ${sections.join('')}</div>`;
+  function missedForm(date,kind){
+    const record=missedOn(date,kind), id='miss-'+kind+'-'+date;
+    const dropdown=missReasons.map(reason=>`<option value="${esc(reason)}" ${record?.reason===reason?'selected':''}>${esc(reason)}</option>`).join('');
+    return `<form class="day-action-form" onsubmit="event.preventDefault();lockinSaveMissed('${date}','${kind}')">
+      <div class="field"><label for="${id}-reason">Reason</label><select id="${id}-reason">${dropdown}</select></div>
+      <div class="field"><label for="${id}-note">Notes (optional)</label><textarea id="${id}-note" maxlength="300" rows="2">${esc(record?.note||'')}</textarea></div>
+      <button class="btn" type="submit">Save absence</button>${record?`<button type="button" class="btn secondary" onclick="lockinClearMissed('${date}','${kind}')">Remove absence</button>`:''}</form>`;
   }
+  window.lockinDayAction=(date,action)=>{
+    const card=document.getElementById('workout-'+date),dialog=card?.querySelector('dialog.day-action-dialog'),template=card?.querySelector('template[data-action="'+action+'"]');
+    if(!dialog||!template)return;
+    dialog.querySelector('.day-action-title').textContent=template.dataset.title;
+    dialog.querySelector('.day-action-body').replaceChildren(template.content.cloneNode(true));
+    if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
+  };
+  window.lockinCloseDayAction=dialog=>{if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open');dialog.querySelector('.day-action-body').replaceChildren();};
+  const absenceLink=(date,kind)=>{
+    const record=missedOn(date,kind);
+    return `<button type="button" class="minimal-link" onclick="lockinDayAction('${date}','miss-${kind}')">${record?'Reason: '+esc(record.reason):'Add reason'}</button>`;
+  };
+  function dayOptions(date,d,l,mayLog,runTarget,miss){
+    const templates=[];
+    const add=(value,title,form)=>templates.push(`<template data-action="${value}" data-title="${esc(title)}">${form}</template>`);
+    if(mayLog)add('run',l?'Edit run':'Log run',runForm(date,d));
+    if(!l&&(runTarget||miss)&&(mayLog||miss))add('miss-run','Run absence',missedForm(date,'run'));
+    if(!gymHasWork(date,d.lift)&&(d.lift||excused(date,'gym'))&&(mayLog||excused(date,'gym')))add('miss-gym','Gym absence',missedForm(date,'gym'));
+    if(!templates.length)return '';
+    return `${templates.join('')}<dialog class="day-action-dialog" aria-labelledby="action-title-${date}" onclose="this.querySelector('.day-action-body').replaceChildren()"><div class="day-action-head"><h2 class="day-action-title" id="action-title-${date}"></h2><button type="button" class="day-action-close" aria-label="Close" onclick="lockinCloseDayAction(this.closest('dialog'))">×</button></div><div class="day-action-body"></div></dialog>`;
+  }
+  function extraActivities(){
+    return `<details class="panel extra-activities"><summary>＋ Extra activity</summary><div class="extra-actions"><button type="button" class="btn secondary" onclick="db.uiRideDate=currentActivityDate();save();go('ride')">Log bike ride</button><button type="button" class="btn secondary" onclick="db.uiLiftDate=currentActivityDate();save();go('strength')">Log extra gym session</button></div></details>`;
+  }
+  window.currentActivityDate=currentDay;
   window.lockinSaveMissed=(date,kind)=>{
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!['run','gym'].includes(kind))return;
     const id='miss-'+kind+'-'+date;
@@ -102,7 +108,7 @@
   function gymRecord(date,type){
     if(!type)return null;
     const values=db.lifts[date+'_'+type]||{};
-    const names=STRENGTH[type]||[];
+    const names=strengthForDate(type,date);
     const logged=names.filter(([n],i)=>(values['exercise:'+n]??values[i])?.done===true).length;
     return {logged,total:names.length,complete:logged>0&&logged===names.length};
   }
@@ -137,24 +143,52 @@
     const text=balancedInstructions(d);
     return text?instructionList(text):'<p class="section-sub">No additional workout instructions.</p>';
   }
-  // Mobility is scheduled on the normal Thursday/Saturday upper-body days, not in race/recovery blocks.
+  // Date-stable rotation: Monday 2026-11-30 begins the four-week cycle.
+  const mobilityVideos={
+    yoga:[
+      {id:'plL13JF5BHA',title:'Yoga for Runners – Physical & Mental Stamina',creator:'Yoga With Adriene',minutes:20},
+      {id:'5L8hnL4V-24',title:'Yoga Stretch for Hips & Hamstrings',creator:'Yoga with Kassandra',minutes:20},
+      {id:'Ho9em79_0qg',title:'Yoga for Hips & Lower Back Release',creator:'Yoga With Adriene',minutes:23},
+      {id:'4Lq5Sf9FDpY',title:'Yoga for Flexibility & Relaxation',creator:'Yoga with Kassandra',minutes:20}
+    ],
+    stretch:[
+      {id:'flDQ-Av5DZ8',title:'Full Body Stretch & Cool Down',creator:'MadFit',minutes:15},
+      {id:'d4ZJXhCmORA',title:'Runners Flexibility Routine',creator:'Tom Merrick',minutes:19},
+      {id:'1u30bEkE2dE',title:'Relaxed Stretching Routine',creator:'Tom Merrick',minutes:15},
+      {id:'T7mT9VuH54I',title:'Post Workout Stretch',creator:'MadFit',minutes:15}
+    ]
+  };
+  function mobilityVideo(date,key){
+    const n=Math.floor(dayDiff('2026-11-30',weekMonday(dateUTC(date)))/7);
+    const pool=mobilityVideos[key];return pool[((n%pool.length)+pool.length)%pool.length];
+  }
+  // Only scheduled upper-body days in regular weeks; avoid race/recovery blocks.
   function mobilityOn(date,d){
     const i=dayDiff(weekMonday(dateUTC(date)),date);
     if(d?.conditional||isRace(date)||Number(d?.target)>0||!d?.lift||RACES.some(r=>Math.abs(dayDiff(date,r.date))<=7))return null;
-    return i===3&&d.lift==='upperA'?{title:'Yoga',minutes:20,key:'yoga'}:i===5&&d.lift==='upperB'?{title:'Stretching',minutes:15,key:'stretch'}:null;
+    const key=i===3&&d.lift==='upperA'?'yoga':i===5&&d.lift==='upperB'?'stretch':null;
+    if(!key)return null;
+    const video=mobilityVideo(date,key);
+    return {title:key==='yoga'?'Yoga':'Stretching',minutes:video.minutes,key,video};
   }
   const mobilityDone=(date,m)=>Boolean(m&&db.mobility?.[date]?.[m.key]);
   window.lockinMobilityToggle=(date,key)=>{
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>currentDay()||!['yoga','stretch'].includes(key))return;
     db.mobility||={};db.mobility[date]||={};db.mobility[date][key]=!db.mobility[date][key];save();render();
   };
-  window.lockinOpenMobility=date=>{selectedWeek=weekMonday(dateUTC(date));go('mobility');};
+  window.lockinOpenMobility=date=>{selectedWeek=weekMonday(dateUTC(date));go('mobility');requestAnimationFrame(()=>document.getElementById('mobility-'+date)?.scrollIntoView({block:'start'}));};
+  // Load a real player only when requested; no search results, tracking requests on page load or autoplay.
+  window.lockinPlayMobility=(button,id)=>{
+    if(!Object.values(mobilityVideos).flat().some(v=>v.id===id))return;
+    const frame=document.createElement('iframe');frame.src='https://www.youtube-nocookie.com/embed/'+id+'?playsinline=1';
+    frame.title=button.dataset.title||'Guided mobility video';frame.allow='accelerometer; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';frame.className='mobility-frame';
+    button.replaceWith(frame);
+  };
   GROUPS.week.splice(2,0,'mobility');SUBLABEL.mobility='Yoga & Stretching';
   pages.mobility=function(){
     const w=selectedWeek,days=prescribedDays(w,{preview:w>weekStart()});
     const sessions=days.map((d,i)=>({date:plus(w,i),m:mobilityOn(plus(w,i),d)})).filter(x=>x.m);
-    const routines={yoga:['2 min relaxed breathing','3 min cat–cow and gentle spinal rotations','4 min low lunges and hip mobility','4 min figure-four and gentle hamstring mobility','4 min ankle/calf mobility and comfortable balance','3 min relaxed breathing'],stretch:['2 min easy walking','3 min calves and ankles','3 min hip flexors and quadriceps','3 min hamstrings and glutes','2 min chest and shoulders','2 min easy relaxed movement']};
-    return `<section class="panel"><div class="section-head"><h1 class="page-title">Yoga &amp; Stretching</h1></div><div class="navweek"><button onclick="moveWeek(-7)" ${w<=START?'disabled':''}>←</button><button onclick="selectedWeek=weekMonday(new Date());render()">${fmt(w)} – ${fmt(plus(w,6))}</button><button onclick="moveWeek(7)">→</button></div><p class="section-sub">Two dedicated sessions in regular training weeks. Keep movements gentle; skip painful positions. No make-up sessions.</p></section>`+ (sessions.length?sessions.map(({date,m})=>`<section class="panel"><div class="date-label">${esc(fmt(date))}</div><h2>${m.title} · ${m.minutes} min</h2><ol class="instruction-list">${routines[m.key].map(x=>`<li>${esc(x)}</li>`).join('')}</ol><a class="btn secondary" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/results?search_query=${m.key==='yoga'?'Yoga+with+Adriene+20+minute+yoga+for+runners':'15+minute+gentle+full+body+stretch+for+runners'}">Find guided video ↗</a><button class="btn" ${date>currentDay()?'disabled':''} onclick="lockinMobilityToggle('${date}','${m.key}')">${mobilityDone(date,m)?'Completed ✓ · Undo':'Mark complete'}</button></section>`).join(''):'<section class="panel"><h2>No required mobility this week</h2><p class="section-sub">Race, taper, recovery or altered schedule takes priority.</p></section>');
+    return `<section class="panel"><div class="section-head"><h1 class="page-title">Yoga &amp; Stretching</h1></div><div class="navweek"><button onclick="moveWeek(-7)" ${w<=START?'disabled':''}>←</button><button onclick="selectedWeek=weekMonday(new Date());render()">${fmt(w)} – ${fmt(plus(w,6))}</button><button onclick="moveWeek(7)">→</button></div><p class="section-sub">A different guided session each week. Keep stretches gentle and skip painful movements.</p></section>`+ (sessions.length?sessions.map(({date,m})=>{const v=m.video;return `<section class="panel mobility-video-card" id="mobility-${date}"><div class="date-label">${esc(fmt(date))}</div><h2>${m.title} · ~${v.minutes} min</h2><div class="mobility-video-meta"><strong>${esc(v.title)}</strong><small>${esc(v.creator)}</small></div><button class="mobility-player-launch" data-title="${esc(v.title)}" onclick="lockinPlayMobility(this,'${v.id}')" aria-label="Load guided video: ${esc(v.title)}"><span aria-hidden="true">▶</span> Play guided video</button><div class="mobility-video-actions"><a target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${v.id}">Watch on YouTube ↗</a><button class="btn" ${date>currentDay()?'disabled':''} onclick="lockinMobilityToggle('${date}','${m.key}')">${mobilityDone(date,m)?'Completed ✓ · Undo':'Mark complete'}</button></div></section>`;}).join(''):'<section class="panel"><h2>No required mobility this week</h2><p class="section-sub">Race, taper, recovery or altered schedule takes priority.</p></section>');
   };
 
   function sessionName(d){
@@ -233,9 +267,11 @@
     const label=l?'<span class="session-pill logged">Run completed ✓</span>':miss?'<span class="session-pill absence-pill">Run excused</span>':runTarget?`<span class="session-pill pending">${past?'Not recorded':'Upcoming'}</span>`:'';
     const metrics=l?`<div class="compact-metrics"><strong>${niceKm(l.distance)} km</strong><span>${esc(displayPace(l)||'—')}${displayPace(l)?'/km':''}</span><span>${esc(l.time||'—')}</span></div>`:runTarget&&!past&&!miss?`<div class="compact-metrics"><strong>${niceKm(d.target,isRace(date))} km</strong><span>${esc(d.effort||'Easy effort')}</span></div>`:'';
     const details=l?`<div class="compact-record">${l.hr?`<p>Average HR · ${esc(l.hr)} bpm</p>`:''}${l.notes?`<div class="record-notes">${esc(l.notes)}</div>`:''}</div>`:runTarget?quickInstructions(d):'';
-    const gymRows=gyms.map(t=>{const g=gymRecord(date,t),away=excused(date,'gym')&&!g.logged;return `<div class="compact-gym"><div><b>${esc(gymNames[t])}</b><small>${g.complete?'Completed ✓':g.logged?g.logged+'/'+g.total+' exercises':away?'Excused':past?'Not recorded':'Pending'}</small></div>${mayLog?`<button class="btn secondary" onclick="openLift('${date}','${t}')">${g.logged?'View / edit':'Open'}</button>`:''}</div>`;}).join('');
-    const options=`<details class="compact-options"><summary aria-label="Workout options">••• Options</summary>${mayLog?`${runTarget&&!l&&!miss?'':`<details class="compact-details"><summary>${l?'Edit run':'Log run'}</summary>${runForm(date,d)}</details>`}<button class="btn secondary" onclick="db.uiRideDate='${date}';save();go('ride')">${bike?'Edit bike ride':'Log bike ride'}</button><button class="btn secondary" onclick="db.uiLiftDate='${date}';save();go('strength')">Log another gym session</button>`:''}${missedSessionControls(date,d)}${runTarget&&!isRace(date)&&!past&&!l?`<details class="overrides-box"><summary>Adjust workout</summary><div class="field"><label>Distance override (km)</label><input type="number" min="0" max="100" step=".5" value="${esc(adaptiveState().dayOverrides[date]?.target??'')}" onchange="overrideDay('${date}','target',this.value)"></div><div class="field"><label>Pace override</label><input value="${esc(adaptiveState().dayOverrides[date]?.effort??'')}" onchange="overrideDay('${date}','effort',this.value)"></div></details>`:''}</details>`;
-    return `<article id="workout-${date}" class="plan-card compact-day ${date===today?'is-today':''}"><div class="date-label">${esc(DAYN[i]+' · '+fmt(date))}${date===today?' · Today':''}</div><div class="compact-title"><b>${esc(name)}</b>${label}</div>${metrics}${d.conditional?'<small class="warning-inline">Conditional · confirm recovery before training</small>':''}${details?`<details class="compact-details"><summary>${l?'Run details':'Workout instructions'}</summary>${details}</details>`:''}${mayLog&&runTarget&&!l&&!miss?`<details class="compact-details"><summary>＋ Log run</summary>${runForm(date,d)}</details>`:''}${gymRows}${bike?`<div class="compact-gym"><b>Bike · ${niceKm(bike.distance)} km</b><small>${esc(bike.time||'')}</small></div>`:''}${m?`<div class="compact-gym"><div><b>${m.title} · ${m.minutes} min</b><small>${mobilityDone(date,m)?'Completed ✓':'Scheduled mobility'}</small></div><button class="btn secondary" onclick="lockinOpenMobility('${date}')">Open</button></div>`:''}${options}</article>`;
+    const gymRows=gyms.map(t=>{const g=gymRecord(date,t),away=excused(date,'gym')&&!g.logged;return `<div class="compact-gym"><div><b>${esc(gymNames[t])}</b><small>${g.complete?'Completed ✓':g.logged?g.logged+'/'+g.total+' exercises':away?'Excused':past?'Not recorded':'Pending'}</small>${t===d.lift&&!g.logged&&(mayLog||away)?absenceLink(date,'gym'):''}</div>${mayLog?`<button class="btn secondary" onclick="openLift('${date}','${t}')">${g.logged?'View / edit':'Open'}</button>`:''}</div>`;}).join('');
+    const dialogs=dayOptions(date,d,l,mayLog,runTarget,miss);
+    const runActions=mayLog?`<div class="minimal-actions"><button type="button" class="minimal-link" onclick="lockinDayAction('${date}','run')">${l?'Edit run':'＋ Log run'}</button>${!l&&(runTarget||miss)?absenceLink(date,'run'):''}</div>`:!l&&miss?`<div class="minimal-actions">${absenceLink(date,'run')}</div>`:'';
+    return `<article id="workout-${date}" class="plan-card compact-day ${date===today?'is-today':''}"><div class="date-label">${esc(DAYN[i]+' · '+fmt(date))}${date===today?' · Today':''}</div><div class="compact-title"><b>${esc(name)}</b>${label}</div>${metrics}${d.conditional?'<small class="warning-inline">Conditional · confirm recovery before training</small>':''}${details?`<details class="compact-details"><summary>${l?'Run details':'Workout instructions'}</summary>${details}</details>`:''}${runActions}${gymRows}${bike?`<div class="compact-gym"><b>Bike · ${niceKm(bike.distance)} km</b><small>${esc(bike.time||'')}</small></div>`:''}${m?`<div class="compact-gym"><div><b>${m.title} · ${m.minutes} min</b><small>${mobilityDone(date,m)?'Completed ✓':'Scheduled mobility'}</small></div><button class="btn secondary" onclick="lockinOpenMobility('${date}')">Open</button></div>`:''}${dialogs}</article>`;
+
   }
   function listTypes(){return '<datalist id="lockin-run-types"><option>Easy</option><option>Threshold</option><option>Track</option><option>Long</option><option>Race</option><option>Recovery</option></datalist>';}
   function weekSummary(w,days){
@@ -249,7 +285,7 @@
   };
   pages.week=function(){
     const now=currentDay(),w=selectedWeek,end=plus(w,6),forecast=w>weekStart(),days=prescribedDays(w,{preview:forecast});
-    return listTypes()+`<section class="panel compact-week-head"><div class="section-head"><div><span class="tag">${esc(phaseAt(w).name)}</span><h1 class="page-title">${fmt(w)} – ${fmt(end)}</h1></div></div><div class="navweek"><button aria-label="Previous week" onclick="moveWeek(-7)" ${w<=START?'disabled':''}>←</button><button onclick="selectedWeek=weekMonday(new Date());render()">This week</button><button aria-label="Next week" onclick="moveWeek(7)">→</button></div>${weekSummary(w,days)}${end>=now?`<details class="compact-details"><summary>Week settings</summary><div class="field"><label>Weekly distance override (km)</label><input type="number" step=".5" min="0" max="180" value="${esc(adaptiveState().weekOverrides[w]??'')}" onchange="overrideWeek('${w}',this.value)"></div></details>`:''}</section><section class="compact-days">${days.map((d,i)=>dayPlanCard(plus(w,i),d,i,now)).join('')}</section>`;
+    return listTypes()+`<section class="panel compact-week-head"><div class="section-head"><div><span class="tag">${esc(phaseAt(w).name)}</span><h1 class="page-title">${fmt(w)} – ${fmt(end)}</h1></div></div><div class="navweek"><button aria-label="Previous week" onclick="moveWeek(-7)" ${w<=START?'disabled':''}>←</button><button onclick="selectedWeek=weekMonday(new Date());render()">This week</button><button aria-label="Next week" onclick="moveWeek(7)">→</button></div>${weekSummary(w,days)}${end>=now?`<details class="compact-details"><summary>Week settings</summary><div class="field"><label>Weekly distance override (km)</label><input type="number" step=".5" min="0" max="180" value="${esc(adaptiveState().weekOverrides[w]??'')}" onchange="overrideWeek('${w}',this.value)"></div></details>`:''}</section>${extraActivities()}<section class="compact-days">${days.map((d,i)=>dayPlanCard(plus(w,i),d,i,now)).join('')}</section>`;
   };
 
   pages.stats=function(){
@@ -295,7 +331,7 @@
         '<p class="section-sub">Your first recorded run will appear here.</p>'}
       <p class="mini-note">${imported?imported+' older shared activities are marked as imported; those do not drive adaptive progression. ':''}A week without a log means the app has no recorded activity, not that you trained zero.</p></section>
       <section class="panel"><div class="section-head"><h2>Gym & occasional cycling</h2>
-        <button class="btn secondary" onclick="go('ride')">＋ Log ride</button></div>
+        </div>
         <div class="metrics-row">
           <div class="stat"><label>GYM LOGS</label><strong>${gymEntries}</strong><div class="fine">Sessions with exercises marked</div></div>
           <div class="stat"><label>BIKE RIDES</label><strong>${bike.length}</strong><div class="fine">Cross-training</div></div>
