@@ -1,0 +1,38 @@
+LOCK IN 2027 — COMPACT UPDATE · DECEMBER 1, 2026
+
+This is a targeted update to your existing live GitHub Pages app, NOT a standalone replacement repository. Your current site already uses race-coach.js, premium.css, cloud-config.js, sw.js, icon.svg and manifest.webmanifest. Keep those files unchanged. The first four were not supplied for this update, and could not be retrieved, so they are not included here. In particular, race-coach.js contains the four-race logic, including Toronto; the base index alone is not the complete race plan.
+
+INSTALL
+1. Keep the original JSON backup safe. You already exported one on Dec 1. If you have logged anything since, export another backup.
+2. Open the existing GitHub repository brodynweltz7-star/Hybrid. Upload ONLY index.html and premium-ui.js from this package to the existing repository root, replacing files with the same names. Commit both in one commit to the Pages branch. Do not remove other files or overwrite the cloud configuration.
+3. Wait for GitHub Pages deployment to finish. Open your original website online in Safari and refresh. The script URL has a new version query. If the old UI persists, try reopening the existing tab or opening the site with ?v=compact1. Do NOT clear website data, delete local storage, or reset the app. An existing service worker may still serve old cached files; its cache policy was not supplied and could need a separate update.
+4. Check that your recorded data and all four races remain present. If your history is missing, restore the backup from Settings (restoration replaces current local data; make a fresh export first if there are newer logs).
+5. OPTIONAL: Replace the code in your existing Scriptable widget with LOCK_IN_2027_Widget.js. Do not upload the widget script to the GitHub Pages website. This retains the supplied public Supabase project settings and Keychain credential scheme. Then Settings > Sync now in the website; run the widget manually to check it. No SQL changes are needed.
+
+WHAT CHANGED
+- Compact daily cards in Today and Plan, including historical days. Workout instructions, edit forms and secondary actions are collapsed; separate gym/cycling status remains available.
+- Once logged, the daily run summary shows only recorded distance, pace and duration. No duplicate planned distance. Run details contain HR and notes, not a prefilled logging form.
+- Run save is atomic, pace calculated for new/changed duration and distance. Existing recorded pace is preserved when those inputs are unchanged; missing old times may be left blank. No perceived-effort field.
+- Daily mobility text/videos removed from the main workout display; actual running warm-up, interval recovery and cooldown retained. For qualifying longer quality workouts, easy warm-up mileage is increased to 2.5 km when the existing cooldown allows it without raising total distance or intensity.
+- Plan > Yoga & Stretching: Thursday 20-minute yoga and Saturday 15-minute gentle stretching on normal Upper A/B days, with routines, guided-video search links and completion tracking. No required sessions near races, during conditional recovery, or on changed schedules. No make-up sessions.
+- Known matching Nov 2 cycling duplicate excluded from running totals and coaching eligibility, with original record retained. Potential matching historical run statistics flagged for review (not deleted).
+- Widget: display recorded distance rather than planned distance after completion; optional mobility snapshot fields added. Existing contract preserved.
+- Same localStorage key, backup format, race-engine reference and cloud configuration. No bundled personal backup or newly hardcoded workout entries. Original source still contains existing historical seed records.
+
+CHECKS RUN
+- Syntax checks for inline JS, premium-ui.js and widget script passed.
+- Chromium isolated browser test with a copy of Dec 1 backup and a simulated Dec 1 local date: Today and Plan render, recorded run details, save/edit and calculated pace, historical navigation, progress, mobility page and completion toggle; no JS runtime errors in exercised paths.
+- Compact Plan screen no horizontal overflow at 320, 375, 390 and 430 CSS px. No duplicate element IDs in tested week.
+- Dec 1 run 11.76 km, 59:00, 5:01/km, HR 165; current week 19.14 km; Nov 2–8 running 28.51 km after duplicate cycling exclusion; Nov 23–29 running 46.31 km. Original backup not modified.
+
+LIMITATIONS / MUST VERIFY AFTER DEPLOYMENT
+The separate race-coach.js, premium.css, sw.js and cloud-config.js were not uploaded. Local tests used the supplied base code and omitted those dependencies, so they do not validate the real four-race coach, final live CSS, offline cache, Supabase sign-in/sync or physical iPhone Safari behavior. Keep the current files and verify all four race dates (May 2, May 30, July 31, Oct 17), existing training history, next workout and widget after deployment. The training engine has not been rewritten or fully audited. No automatic Garmin integration or full cloud backup is added. Existing historical possible duplicates need user verification; do not assume matching statistics mean duplicate runs. This is a release candidate, not a verified 100/100 score.
+
+WIDGET SYNC UPDATE (supersedes previous widget instructions)
+- Install the two website files and replace the existing Scriptable script with the version in this package. Keep all other files unchanged. No SQL or account changes needed.
+- Once deployed, open the website online, verify that Settings says Synced, and run the Scriptable script once to confirm the new version. Reuse the same script name and Keychain credentials.
+- The website now publishes current week plus two forecast weeks, automatically on authenticated startup, saves, online/resume and date changes while open. Failed syncs are retried while online and visible. Closing the site immediately after saving may still interrupt a network request; reopening it retries the current snapshot.
+- The widget uses matching forecast weeks across Sunday/Monday boundaries and marks forecasts clearly until the website refreshes them. It requests an earliest refresh after 10 minutes (5 on offline/error), or just after midnight if sooner. iOS may refresh later. It cannot be forced to update instantly on each website entry.
+- A refresh button is added directly on the widget if the installed Scriptable version exposes addRefreshButton. This is optional; older versions fall back to normal automatic refresh.
+- If no current or forecast week is available, open the WEBSITE online to publish new weeks. No need to invent a workout. Widget does not independently recalculate the coaching plan.
+- Syntax checks and Chromium tests with a mocked Supabase client confirmed initial publish, save publish, correct 19.14 km weekly total, two future weeks and Monday rollover. A simulated Scriptable environment confirmed recorded distance, Sunday upcoming day and Monday forecast display. Real iOS scheduling, service worker cache, live authentication/network and separate race-coach dependency remain unverified.

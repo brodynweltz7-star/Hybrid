@@ -45,7 +45,10 @@ const w=new ListWidget();
 w.backgroundColor=new Color('#111216');
 w.setPadding(13,16,12,16);
 w.url=WEBSITE;
-w.refreshAfterDate=new Date(Date.now()+20*60*1000);
+// This is an earliest refresh request, not a guaranteed iOS schedule.
+const refreshNow=new Date();
+const midnight=new Date(refreshNow.getFullYear(),refreshNow.getMonth(),refreshNow.getDate()+1,0,1);
+w.refreshAfterDate=new Date(Math.min(refreshNow.getTime()+(result?.offline||!result?5:10)*60*1000,midnight.getTime()));
 function line(text,size,color,bold=false,limit=1){
  const x=w.addText(String(text));
  x.font=bold?Font.boldSystemFont(size):Font.mediumSystemFont(size);
@@ -60,36 +63,44 @@ const brand=head.addText('LOCK IN 2027');brand.font=Font.boldSystemFont(12);bran
 head.addSpacer();
 const date=head.addText(now.toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'}).toUpperCase());
 date.font=Font.mediumSystemFont(10);date.textColor=new Color('#B9BBC0');
+// On supported Scriptable releases, refresh directly from the Home Screen.
+if(typeof head.addRefreshButton==='function'){head.addSpacer(5);head.addRefreshButton('↻');}
 w.addSpacer(10);
 if(result){
- const s=result.snapshot||{};
- const currentWeek=s.weekStart===week;
+ const root=result.snapshot||{};
+ const weeks=[root,...(Array.isArray(root.futureWeeks)?root.futureWeeks:[])];
+ const matching=weeks.find(x=>x.weekStart===week);
+ const s=matching||root;
+ const currentWeek=Boolean(matching);
+ const forecast=currentWeek&&s!==root;
  const entry=Array.isArray(s.days)?s.days.find(x=>x.date===key):null;
  const stamp=new Date(result.updatedAt);
  const oldSnapshot=!currentWeek;
  line('TODAY',10,'#B9BBC0');w.addSpacer(4);
  if(entry&&currentWeek){
-  const km=Number(entry.plannedKm)||0;
+  const completed=entry.completed&&Number(entry.actualKm)>0;
+   const km=completed?Number(entry.actualKm):Number(entry.plannedKm)||0;
   const name=displayName(entry.title||'Workout').toUpperCase();
   line((km>0?km+' KM · ':'')+name,18,'#FFFFFF',true,2);
   if(km>0){
    w.addSpacer(3);
-   if(entry.targetPace){
+   if(completed){if(entry.actualPace)line('Avg pace: '+entry.actualPace,11,'#E7D8D9');}
+   else if(entry.targetPace){
     const paceLabel=entry.paceKind||'Target pace';
     line(paceLabel+': '+entry.targetPace,11,'#E7D8D9',false,1);
    }else line('Pace not specified',10,'#E8B66C');
   }
-  if(entry.gym&&!entry.missedGym){w.addSpacer(3);line('GYM · '+String(entry.gym).toUpperCase(),10,'#DAD8DD');}
+  if(entry.gym&&!entry.missedGym){w.addSpacer(3);line('GYM · '+({lower:'LOWER BODY',upperA:'UPPER A',upperB:'UPPER B'}[entry.gym]||String(entry.gym).toUpperCase()),10,'#DAD8DD');}
   w.addSpacer(4);
-  if(entry.completed&&Number(entry.actualKm)>0){line('COMPLETED · '+Number(entry.actualKm)+' KM LOGGED',10,'#91D4B4');}
+  if(completed){line('RUN COMPLETED',10,'#91D4B4');}
   else if(entry.missedRun)line('RUN EXCUSED · '+entry.missedRun.toUpperCase(),10,'#E8B66C');
   else if(km>0)line('RUN NOT LOGGED',10,'#B6B6BC');
   else if(!entry.missedGym)line('NO RUN PLANNED',10,'#B6B6BC');
   if(entry.missedGym){w.addSpacer(2);line('GYM EXCUSED · '+entry.missedGym.toUpperCase(),10,'#E8B66C');}
  }else{
-  line('OPEN APP TO REFRESH PLAN',15,'#FFFFFF',true,2);
+  line('PLAN NEEDS SYNC',15,'#FFFFFF',true,2);
   w.addSpacer(4);
-  line('Cloud snapshot is from another week',10,'#E8B66C');
+  line('Open website online to publish new weeks',10,'#E8B66C');
  }
  w.addSpacer();
  const bar=w.addStack();bar.backgroundColor=new Color('#454248');bar.size=new Size(0,1);
@@ -104,7 +115,7 @@ if(result){
  const right=bottom.addStack();right.layoutVertically();right.size=new Size(130,0);
  const nextDate=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
  const nextKey=dayKey(nextDate);
- const next=currentWeek&&Array.isArray(s.days)?s.days.find(x=>x.date===nextKey):null;
+ const next=currentWeek?weeks.flatMap(x=>Array.isArray(x.days)?x.days:[]).find(x=>x.date===nextKey):null;
  const nlab=right.addText('UP NEXT');nlab.font=Font.mediumSystemFont(9);nlab.textColor=new Color('#B9BBC0');
  right.addSpacer(3);
  const nextLabel=next?.missedRun||next?.missedGym?'Excused · '+(next.missedRun||next.missedGym):next?displayName(next.title||'Workout'):'Check app';
@@ -112,9 +123,9 @@ if(result){
  nt.font=Font.semiboldSystemFont(10);nt.textColor=new Color('#F3E6E7');nt.lineLimit=2;nt.minimumScaleFactor=0.7;
  const valid=!isNaN(stamp.getTime());
  const staleHours=valid?(Date.now()-stamp.getTime())/3600000:Infinity;
- if(result.offline||oldSnapshot||staleHours>24){
+ if(result.offline||oldSnapshot||forecast||staleHours>24){
   w.addSpacer(6);
-  line((result.offline?'OFFLINE · ':oldSnapshot?'OUTDATED WEEK · ':'PLAN MAY BE OUTDATED · ')+
+  line((result.offline?'OFFLINE · ':oldSnapshot?'OUTDATED WEEK · ':forecast?'FORECAST · ':'PLAN MAY BE OUTDATED · ')+
    (valid?stamp.toLocaleDateString('en-CA',{month:'short',day:'numeric'})+' '+stamp.toLocaleTimeString('en-CA',{hour:'numeric',minute:'2-digit'}):'date unavailable'),9,'#E8B66C');
  }
 }else{
